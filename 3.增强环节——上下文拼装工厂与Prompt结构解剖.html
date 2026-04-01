@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RAG增强环节：上下文拼装与Prompt工程</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            padding: 20px;
+            color: #fff;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        
+        h1 {
+            text-align: center;
+            margin-bottom: 10px;
+            font-size: 2em;
+            background: linear-gradient(90deg, #00d4ff, #7b2cbf);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        
+        .subtitle {
+            text-align: center;
+            color: #8892b0;
+            margin-bottom: 30px;
+        }
+        
+        .main-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 25px;
+            margin-bottom: 25px;
+        }
+        
+        /* 左侧：上下文拼装工厂 */
+        .assembly-factory {
+            background: rgba(255,255,255,0.05);
+            border-radius: 15px;
+            padding: 20px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        
+        .section-title {
+            color: #00d4ff;
+            font-size: 1.1em;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .factory-line {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        
+        .workshop {
+            background: rgba(0,0,0,0.3);
+            border-radius: 10px;
+            padding: 15px;
+            border: 2px solid transparent;
+            transition: all 0.3s;
+            position: relative;
+        }
+        
+        .workshop.active {
+            border-color: #00d4ff;
+            box-shadow: 0 0 20px rgba(0,212,255,0.3);
+        }
+        
+        .workshop.completed {
+            border-color: #4ecdc4;
+        }
+        
+        .workshop-header {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 10px;
+        }
+        
+        .workshop-icon {
+            width: 35px;
+            height: 35px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2em;
+        }
+        
+        .workshop-title {
+            font-weight: bold;
+            color: #fff;
+        }
+        
+        .workshop-desc {
+            color: #8892b0;
+            font-size: 0.85em;
+            margin-bottom: 10px;
+        }
+        
+        .workshop-content {
+            background: rgba(255,255,255,0.05);
+            border-radius: 8px;
+            padding: 12px;
+            font-size: 0.9em;
+            line-height: 1.6;
+            font-family: 'Courier New', monospace;
+        }
+        
+        .arrow-down {
+            text-align: center;
+            font-size: 1.5em;
+            color: #00d4ff;
+            animation: bounce 1s infinite;
+        }
+        
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(5px); }
+        }
+        
+        .chunk {
+            display: inline-block;
+            background: rgba(0,212,255,0.2);
+            border: 1px solid #00d4ff;
+            border-radius: 4px;
+            padding: 2px 6px;
+            margin: 2px;
+            font-size: 0.85em;
+        }
+        
+        .source-label {
+            display: inline-block;
+            background: rgba(78,205,196,0.2);
+            color: #4ecdc4;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 0.8em;
+            margin-left: 5px;
+        }
+        
+        /* 右侧：Prompt结构解剖 */
+        .prompt-anatomy {
+            background: rgba(255,255,255,0.05);
+            border-radius: 15px;
+            padding: 20px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        
+        .layer-tabs {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+            flex-wrap: wrap;
+        }
+        
+        .layer-tab {
+            padding: 8px 16px;
+            border-radius: 20px;
+            background: rgba(255,255,255,0.1);
+            cursor: pointer;
+            transition: all 0.3s;
+            font-size: 0.9em;
+        }
+        
+        .layer-tab:hover {
+            background: rgba(255,255,255,0.2);
+        }
+        
+        .layer-tab.active {
+            background: linear-gradient(135deg, #00d4ff, #7b2cbf);
+        }
+        
+        .prompt-display {
+            background: rgba(0,0,0,0.4);
+            border-radius: 10px;
+            padding: 20px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9em;
+            line-height: 1.8;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .prompt-layer {
+            display: none;
+        }
+        
+        .prompt-layer.active {
+            display: block;
+            animation: fadeIn 0.3s;
+        }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        .highlight-role { color: #ff6b6b; }
+        .highlight-context { color: #4ecdc4; background: rgba(78,205,196,0.1); padding: 2px 4px; border-radius: 4px; }
+        .highlight-rules { color: #ffbe0b; }
+        .highlight-boundary { color: #a855f7; }
+        .highlight-variable { 
+            color: #00d4ff; 
+            background: rgba(0,212,255,0.2);
+            padding: 2px 6px;
+            border-radius: 4px;
+            border: 1px dashed #00d4ff;
+            animation: pulse 2s infinite;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.7; }
+        }
+        
+        .layer-info {
+            margin-top: 15px;
+            padding: 15px;
+            background: rgba(255,255,255,0.05);
+            border-radius: 8px;
+            border-left: 4px solid;
+        }
+        
+        .layer-info.role { border-left-color: #ff6b6b; }
+        .layer-info.context { border-left-color: #4ecdc4; }
+        .layer-info.rules { border-left-color: #ffbe0b; }
+        .layer-info.boundary { border-left-color: #a855f7; }
+        
+        /* 底部：动态注入演示 */
+        .injection-demo {
+            background: rgba(255,255,255,0.05);
+            border-radius: 15px;
+            padding: 20px;
+            border: 1px solid rgba(255,255,255,0.1);
+            margin-top: 25px;
+        }
+        
+        .demo-controls {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+        
+        .demo-btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            background: linear-gradient(135deg, #00d4ff, #7b2cbf);
+            color: #fff;
+            cursor: pointer;
+            font-size: 0.9em;
+            transition: all 0.3s;
+        }
+        
+        .demo-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(0,212,255,0.3);
+        }
+        
+        .demo-display {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+        
+        .demo-panel {
+            background: rgba(0,0,0,0.3);
+            border-radius: 10px;
+            padding: 15px;
+        }
+        
+        .demo-panel-title {
+            color: #00d4ff;
+            margin-bottom: 10px;
+            font-size: 0.9em;
+        }
+        
+        .demo-content {
+            font-family: 'Courier New', monospace;
+            font-size: 0.85em;
+            line-height: 1.6;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+        
+        .injected {
+            background: rgba(78,205,196,0.3);
+            padding: 2px 4px;
+            border-radius: 4px;
+            animation: highlight 1s;
+        }
+        
+        @keyframes highlight {
+            from { background: rgba(255,190,11,0.5); }
+            to { background: rgba(78,205,196,0.3); }
+        }
+        
+        .principle-box {
+            margin-top: 25px;
+            padding: 20px;
+            background: linear-gradient(135deg, rgba(0,212,255,0.1) 0%, rgba(123,44,191,0.1) 100%);
+            border-radius: 10px;
+            border: 1px solid rgba(0,212,255,0.3);
+        }
+        
+        .principle-title {
+            color: #00d4ff;
+            font-size: 1.1em;
+            margin-bottom: 15px;
+        }
+        
+        .principle-item {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 10px;
+            padding: 10px;
+            background: rgba(0,0,0,0.2);
+            border-radius: 8px;
+        }
+        
+        .principle-icon {
+            color: #00d4ff;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔧 增强环节：上下文拼装与Prompt工程</h1>
+        <p class="subtitle">理解检索结果如何被"翻译"成模型可理解的形式</p>
+        
+        <div class="main-grid">
+            <!-- 左侧：上下文拼装工厂 -->
+            <div class="assembly-factory">
+                <div class="section-title">🏭 上下文拼装工厂</div>
+                
+                <div class="factory-line">
+                    <div class="workshop" id="workshop1">
+                        <div class="workshop-header">
+                            <div class="workshop-icon" style="background: rgba(255,107,107,0.2);">✂️</div>
+                            <div class="workshop-title">切割车间</div>
+                        </div>
+                        <div class="workshop-desc">将长文档切割成适合模型处理的chunks（通常500-1000 tokens）</div>
+                        <div class="workshop-content">
+                            原始文档：[华法林用药指南全文，约5000字...]<br>
+                            ↓ 智能分块<br>
+                            <span class="chunk">Chunk 1: 华法林适应症与禁忌</span>
+                            <span class="chunk">Chunk 2: 华法林常见副作用</span>
+                            <span class="chunk">Chunk 3: 出血处理方法</span>
+                        </div>
+                    </div>
+                    
+                    <div class="arrow-down">⬇️</div>
+                    
+                    <div class="workshop" id="workshop2">
+                        <div class="workshop-header">
+                            <div class="workshop-icon" style="background: rgba(255,190,11,0.2);">🏷️</div>
+                            <div class="workshop-title">标记车间</div>
+                        </div>
+                        <div class="workshop-desc">为每个chunk添加来源标记，使用特殊符号隔离</div>
+                        <div class="workshop-content">
+                            ```<br>
+                            [来源: 《华法林用药指南》第2章]<br>
+                            华法林常见副作用包括出血、胃肠道不适...<br>
+                            ```<br>
+                            <span class="source-label">来源可追溯</span>
+                        </div>
+                    </div>
+                    
+                    <div class="arrow-down">⬇️</div>
+                    
+                    <div class="workshop" id="workshop3">
+                        <div class="workshop-header">
+                            <div class="workshop-icon" style="background: rgba(0,212,255,0.2);">📦</div>
+                            <div class="workshop-title">拼装车间</div>
+                        </div>
+                        <div class="workshop-desc">按相似度排序，拼接成统一的上下文块</div>
+                        <div class="workshop-content">
+                            上下文块 = Chunk 2 (相似度0.92) + Chunk 3 (相似度0.88) + Chunk 1 (相似度0.75)
+                        </div>
+                    </div>
+                    
+                    <div class="arrow-down">⬇️</div>
+                    
+                    <div class="workshop" id="workshop4">
+                        <div class="workshop-header">
+                            <div class="workshop-icon" style="background: rgba(168,85,247,0.2);">💉</div>
+                            <div class="workshop-title">注入车间</div>
+                        </div>
+                        <div class="workshop-desc">将上下文块注入System Prompt的指定位置</div>
+                        <div class="workshop-content">
+                            System Prompt中的 <span class="highlight-variable">{{知识检索.output}}</span><br>
+                            ↓ 运行时替换<br>
+                            实际的上下文块内容
+                        </div>
+                    </div>
+                </div>
+                
+                <button class="demo-btn" onclick="runAssembly()" style="margin-top: 15px; width: 100%;">
+                    ▶️ 运行拼装流程
+                </button>
+            </div>
+            
+            <!-- 右侧：Prompt结构解剖 -->
+            <div class="prompt-anatomy">
+                <div class="section-title">🔍 Prompt结构解剖</div>
+                
+                <div class="layer-tabs">
+                    <div class="layer-tab active" onclick="showLayer('role')">角色定义层</div>
+                    <div class="layer-tab" onclick="showLayer('context')">检索内容层</div>
+                    <div class="layer-tab" onclick="showLayer('rules')">回答规则层</div>
+                    <div class="layer-tab" onclick="showLayer('boundary')">边界处理层</div>
+                    <div class="layer-tab" onclick="showLayer('full')">完整Prompt</div>
+                </div>
+                
+                <div class="prompt-display">
+                    <div class="prompt-layer active" id="layer-role">
+                        <span class="highlight-role">你是专业的老年健康顾问，擅长解读医学知识并提供通俗易懂的用药建议。</span>
+                    </div>
+                    <div class="prompt-layer" id="layer-context">
+                        请严格基于以下检索到的知识回答用户问题：<br><br>
+                        <span class="highlight-variable">{{知识检索.output}}</span><br><br>
+                        <span style="color: #666;">// 运行时此处会被替换为实际的检索内容</span>
+                    </div>
+                    <div class="prompt-layer" id="layer-rules">
+                        <span class="highlight-rules">【回答要求】<br>
+                        1. 回答应简洁、准确、易懂，适合老年人理解<br>
+                        2. 使用通俗语言解释医学术语<br>
+                        3. 回答后请标注参考来源</span>
+                    </div>
+                    <div class="prompt-layer" id="layer-boundary">
+                        <span class="highlight-boundary">【边界处理】<br>
+                        如果上述知识库中没有相关信息，请诚实回答"根据现有资料无法确定，建议咨询专业医生"。<br>
+                        绝不提供可能危害健康的建议。</span>
+                    </div>
+                    <div class="prompt-layer" id="layer-full">
+                        <span class="highlight-role">你是专业的老年健康顾问...</span><br><br>
+                        请严格基于以下检索到的知识回答用户问题：<br>
+                        <span class="highlight-variable">{{知识检索.output}}</span><br><br>
+                        <span class="highlight-rules">【回答要求】<br>1. 回答应简洁... 2. 使用通俗语言... 3. 标注参考来源...</span><br><br>
+                        <span class="highlight-boundary">【边界处理】<br>如果上述知识库中没有...</span>
+                    </div>
+                </div>
+                
+                <div class="layer-info role" id="info-role">
+                    <strong>角色定义层：</strong>设定模型的身份和专业领域，影响回答的语气和知识调用倾向。
+                </div>
+                <div class="layer-info context" id="info-context" style="display: none;">
+                    <strong>检索内容层：</strong>使用变量占位符<span class="highlight-variable">{{}}</span>实现动态注入。这是RAG的核心机制——将外部知识"嫁接"到模型输入。
+                </div>
+                <div class="layer-info rules" id="info-rules" style="display: none;">
+                    <strong>回答规则层：</strong>明确约束生成行为，确保回答风格、格式、内容符合预期。
+                </div>
+                <div class="layer-info boundary" id="info-boundary" style="display: none;">
+                    <strong>边界处理层：</strong>设定安全边界，防止模型在知识不足时 hallucinate（幻觉），培养"诚实回答不知道"的能力。
+                </div>
+            </div>
+        </div>
+        
+        <!-- 动态注入演示 -->
+        <div class="injection-demo">
+            <div class="section-title">🔄 动态注入演示：变量替换机制</div>
+            
+            <div class="demo-controls">
+                <button class="demo-btn" onclick="injectQuery(1)">查询1：华法林副作用</button>
+                <button class="demo-btn" onclick="injectQuery(2)">查询2：高血压饮食</button>
+                <button class="demo-btn" onclick="injectQuery(3)">查询3：药物相互作用</button>
+                <button class="demo-btn" onclick="resetInjection()">重置</button>
+            </div>
+            
+            <div class="demo-display">
+                <div class="demo-panel">
+                    <div class="demo-panel-title">📋 Prompt模板（静态）</div>
+                    <div class="demo-content" id="templateDisplay">
+你是老年健康顾问。请基于以下知识回答：
+<span class="highlight-variable">{{知识检索.output}}</span>
+
+【回答要求】
+1. 简洁易懂
+2. 标注来源
+3. 无资料时诚实说明
+                    </div>
+                </div>
+                <div class="demo-panel">
+                    <div class="demo-panel-title">✨ 运行时注入（动态）</div>
+                    <div class="demo-content" id="injectedDisplay">
+点击上方按钮查看不同查询的注入效果...
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 核心原理 -->
+        <div class="principle-box">
+            <div class="principle-title">📚 增强环节核心原理</div>
+            <div class="principle-item">
+                <span class="principle-icon">1️⃣</span>
+                <div>上下文构建不是简单拼接，而是经过切割、标记、排序、格式化的结构化处理</div>
+            </div>
+            <div class="principle-item">
+                <span class="principle-icon">2️⃣</span>
+                <div>Prompt工程的核心是"指令设计"——明确告诉模型"你是谁、看什么资料、怎么回答"</div>
+            </div>
+            <div class="principle-item">
+                <span class="principle-icon">3️⃣</span>
+                <div>变量占位符<span class="highlight-variable">{{}}</span>实现"静态模板+动态内容"的分离，是RAG灵活性的关键</div>
+            </div>
+            <div class="principle-item">
+                <span class="principle-icon">4️⃣</span>
+                <div>边界处理规则（"不知道时诚实说明"）比"能回答什么"更重要，是防止幻觉的最后一道防线</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const retrievalResults = {
+            1: `【检索到的知识】
+1. [来源: 《抗凝治疗指南》]
+华法林常见副作用包括出血（牙龈出血、鼻出血）、胃肠道不适、脱发。出现出血症状应及时就医检查INR值。
+
+2. [来源: 《用药安全手册》]
+服用华法林期间不要自行停药，突然停药可能增加血栓风险。`,
+            2: `【检索到的知识】
+1. [来源: 《高血压饮食指南》]
+高血压患者应遵循低盐饮食，每日钠摄入不超过2000mg。多吃蔬菜水果，限制饮酒。
+
+2. [来源: 《中国居民膳食指南》]
+推荐DASH饮食模式：富含钾、镁、钙的食物有助于血压控制。`,
+            3: `【检索到的知识】
+1. [来源: 《药物相互作用数据库》]
+华法林与阿司匹林联用可能增加出血风险，需密切监测INR值。
+
+2. [来源: 《中药药物相互作用》]
+银杏叶片具有抗血小板作用，与华法林同用需谨慎。`
+        };
+        
+        function showLayer(layerName) {
+            // 更新标签
+            document.querySelectorAll('.layer-tab').forEach(tab => tab.classList.remove('active'));
+            event.target.classList.add('active');
+            
+            // 更新内容
+            document.querySelectorAll('.prompt-layer').forEach(layer => layer.classList.remove('active'));
+            document.getElementById('layer-' + layerName).classList.add('active');
+            
+            // 更新说明
+            document.querySelectorAll('.layer-info').forEach(info => info.style.display = 'none');
+            const infoEl = document.getElementById('info-' + layerName);
+            if (infoEl) infoEl.style.display = 'block';
+        }
+        
+        function runAssembly() {
+            const workshops = document.querySelectorAll('.workshop');
+            workshops.forEach((w, i) => {
+                setTimeout(() => {
+                    w.classList.add('active');
+                    setTimeout(() => w.classList.add('completed'), 800);
+                }, i * 1000);
+            });
+        }
+        
+        function injectQuery(queryId) {
+            const result = retrievalResults[queryId];
+            const display = document.getElementById('injectedDisplay');
+            
+            display.innerHTML = `你是老年健康顾问。请基于以下知识回答：
+<span class="injected">${result.replace(/\n/g, '<br>')}</span>
+
+【回答要求】
+1. 简洁易懂
+2. 标注来源
+3. 无资料时诚实说明`;
+        }
+        
+        function resetInjection() {
+            document.getElementById('injectedDisplay').innerHTML = '点击上方按钮查看不同查询的注入效果...';
+        }
+    </script>
+</body>
+</html>
